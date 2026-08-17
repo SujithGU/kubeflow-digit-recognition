@@ -2,6 +2,7 @@
 __pycache__/
 *.pyc
 data/
+model/
 .ipynb_checkpoints/
 *.egg-info/
 .claude/
