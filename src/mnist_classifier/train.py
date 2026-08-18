@@ -21,7 +21,6 @@ def train_epoch(model, train_loader, loss_func, optimizer, device):
 
     running_loss = 0
     acc_list = []
-    # global accuracy
 
     for images, labels in train_loader:
         # zero out gradients from past batches
@@ -128,7 +127,6 @@ def log_run_metric(
 
 @hydra.main(config_path="../../conf", config_name="config", version_base=None)
 def train_model(cfg: DictConfig):
-    global accuracy
     training_parameters = cfg.training
     device = "cuda:0" if torch.cuda.is_available() else "cpu"
     print(f"Running device: {device}\n")
