@@ -6,3 +6,5 @@ model/
 .ipynb_checkpoints/
 *.egg-info/
 .claude/
+.*/
+.env
