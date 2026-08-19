@@ -11,3 +11,4 @@ model/
 outputs/
 multirun/
 .hydra/
+kubepipe/*.yaml
