@@ -17,6 +17,7 @@ services:
       --serve-artifacts
       --artifacts-destination /artifacts
       --host 0.0.0.0
+      --allowed-hosts host.minikube.internal:*,localhost:*,127.0.0.1:*
     ports:
       - "5000:5000"
     volumes:

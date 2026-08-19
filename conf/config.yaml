@@ -3,6 +3,8 @@ mlflow:
   tracking_uri: "http://127.0.0.1:5000"
   experiment_name: "mnist-digit-classifier"
   model_name : "cnn-model"
+  run_id: null
+  model_uri: null
 training:
   batch_size: 256
   lr: 0.0005
@@ -11,3 +13,6 @@ training:
   epochs : 25
   num_workers : 4
   pin_memory_enabled : True
+kubeflow_output:
+  run_id_path: null
+  model_uri_path: null

@@ -75,7 +75,17 @@ def eval(model, test_dataloader, loss_func, device):
     return torch_acc, torch_prec, torch_recall, torch_f1
 
 
-def get_ml_model(client, experiment_name, param_epoch, param_train_sample_percent):
+def get_ml_model_by_run(model_uri):
+    """Load the exact model produced by a known run. Used by the pipeline, where
+    the train step already hands eval its run_id/model_uri directly."""
+    return mlflow.pytorch.load_model(model_uri)
+
+
+def get_ml_model_by_search(client, experiment_name, param_epoch, param_train_sample_percent):
+    """Look up the most recent run matching these hyperparameters. Local/manual
+    use only: as runs accumulate, matching on epochs+training_sample_percent
+    alone stops uniquely identifying one run, so this doesn't scale to the
+    pipeline where the exact run_id is already known."""
     experiment = client.get_experiment_by_name(name=experiment_name)
     experiment_id = experiment.experiment_id
 
@@ -86,7 +96,7 @@ def get_ml_model(client, experiment_name, param_epoch, param_train_sample_percen
     )
     run_id = runs[0].info.run_id
     model = mlflow.pytorch.load_model(f"runs:/{run_id}/model")
-    return model, run_id, experiment_id
+    return model, run_id
 
 
 def log_run_metrics(
@@ -132,13 +142,18 @@ def eval_model(cfg: DictConfig):
     mlflow.set_tracking_uri(cfg.mlflow.tracking_uri)
     client = MlflowClient(tracking_uri=cfg.mlflow.tracking_uri)
 
-    # create a Model Instance
-    mnist_model, run_id, _ = get_ml_model(
-        client=client,
-        experiment_name=cfg.mlflow.experiment_name,
-        param_epoch=cfg.training.epochs,
-        param_train_sample_percent=cfg.training.training_sample_percent,
-    )
+    # create a Model Instance: use the exact run from the pipeline if given,
+    # otherwise fall back to searching by hyperparameters for local/manual runs
+    if cfg.mlflow.run_id:
+        run_id = cfg.mlflow.run_id
+        mnist_model = get_ml_model_by_run(cfg.mlflow.model_uri)
+    else:
+        mnist_model, run_id = get_ml_model_by_search(
+            client=client,
+            experiment_name=cfg.mlflow.experiment_name,
+            param_epoch=cfg.training.epochs,
+            param_train_sample_percent=cfg.training.training_sample_percent,
+        )
 
     # Define loss
 

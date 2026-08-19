@@ -1,3 +1,5 @@
+from pathlib import Path
+
 import hydra
 import mlflow
 
@@ -115,14 +117,15 @@ def log_run_metric(
 
         mlflow.log_metrics(metrics)
 
-        mlflow.pytorch.log_model(
+        info = mlflow.pytorch.log_model(
             trained_model,
             artifact_path="model",
-            registered_model_name="mnist-digit-classifer",
+            registered_model_name=experiment_name,
         )
         run_id = run.info.run_id
+        model_uri = f"models:/{experiment_name}/{info.registered_model_version}"
 
-        return run_id
+        return run_id, model_uri
 
 
 @hydra.main(config_path="../../conf", config_name="config", version_base=None)
@@ -185,7 +188,7 @@ def train_model(cfg: DictConfig):
         num_classes=num_classes,
     )
 
-    run_id = log_run_metric(
+    run_id, model_uri = log_run_metric(
         trained_model=trained_model,
         experiment_name=cfg.mlflow.experiment_name,
         tracking_uri=cfg.mlflow.tracking_uri,
@@ -193,6 +196,12 @@ def train_model(cfg: DictConfig):
         training_params=training_parameters,
         training_metrics=training_metrics[1],
     )
+
+    # for Kubeflow pipeline
+    if cfg.kubeflow_output.run_id_path:
+        Path(cfg.kubeflow_output.run_id_path).write_text(run_id)
+    if cfg.kubeflow_output.model_uri_path:
+        Path(cfg.kubeflow_output.model_uri_path).write_text(model_uri)
 
     print(f"\nModel Trained and Stored under run id: {run_id}\n")
 
