@@ -197,6 +197,8 @@ a name to a different version — `promote_op` does this on every pipeline
 run by re-ranking *all* registered versions from scratch and reassigning
 both aliases, rather than only reacting to the newest one.
 
+![MLflow Model Registry showing @champion and @challenger aliases on different versions](media/mlflow-model-registry-aliases.png)
+
 ---
 
 ## Running locally with uv
@@ -224,7 +226,11 @@ uv run python -m mnist_classifier.train --multirun training.epochs=10,30 trainin
 ```
 
 This launches one run per combination (2 × 3 = 6 runs here), each logged to
-MLflow as a separate run.
+MLflow as a separate run. Select several runs in the MLflow UI and use
+**Compare** to see how each parameter combination affected the tracked
+metric:
+
+![MLflow parallel-coordinates comparison of multiple runs by epochs, training_sample_percent, and val_f1_score](media/mlflow-compare-runs.png)
 
 **Evaluation** works the same way:
 
@@ -300,6 +306,8 @@ kernel.
    `challenger` aliases. Check progress either in the KFP UI's run graph or
    back in the MLflow UI at [http://localhost:5000](http://localhost:5000)
    (registered model aliases show up under **Models**).
+
+   ![Kubeflow Pipelines run graph showing train-op, evaluate-op, and promote-op all completed successfully](media/kfp-pipeline-run.png)
 
 ---
 
