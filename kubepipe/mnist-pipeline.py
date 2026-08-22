@@ -36,6 +36,18 @@ def evaluate_op(mlflow_run_id: str, mlflow_model_uri: str):
     )
 
 
+@dsl.container_component
+def promote_op():
+    return dsl.ContainerSpec(
+        image="sujigu/mnist-digit-classifier:latest",
+        command=["python", "-m", "mnist_classifier.promote"],
+        args=[
+            "--config-path=/app/conf",
+            "mlflow.tracking_uri=http://host.minikube.internal:5000",
+        ],
+    )
+
+
 @dsl.pipeline(name="mnist-train-eval")
 def mnist_pipeline(
     run_name: str, epochs: int = 1, training_sample_percent: float = 0.5
@@ -44,10 +56,12 @@ def mnist_pipeline(
         epochs=epochs,
         training_sample_percent=training_sample_percent,
     )
-    eval_v1 = evaluate_op(
+    eval_1 = evaluate_op(
         mlflow_run_id=train_v1.outputs["mlflow_run_id"],
         mlflow_model_uri=train_v1.outputs["mlflow_model_uri"],
     )
+
+    promote_op().after(eval_1)
 
 
 if __name__ == "__main__":

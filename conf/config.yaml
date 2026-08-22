@@ -16,3 +16,5 @@ training:
 kubeflow_output:
   run_id_path: null
   model_uri_path: null
+promote:
+  tracking_metric: "val_f1_score"

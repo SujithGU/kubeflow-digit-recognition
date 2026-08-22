@@ -125,19 +125,20 @@ observable**:
   (dataset visualization, class-balance checks, quick training-loop
   iteration).
 - **`src/mnist_classifier/`** — the productionized codebase: `model.py`
-  (the CNN), `train.py` / `eval.py` (Hydra-driven entry points), and
-  `helper_utils.py` (shared dataset/plotting utilities).
+  (the CNN), `train.py` / `eval.py` / `promote.py` (Hydra-driven entry
+  points), and `helper_utils.py` (shared dataset/plotting utilities).
 - **`conf/config.yaml`** — every tunable value (batch size, learning rate,
-  epochs, dataset split, MLflow settings) lives here, overridable from the
-  command line via [Hydra](https://hydra.cc/) — no editing code to try
-  different hyperparameters.
+  epochs, dataset split, MLflow settings, promotion metric) lives here,
+  overridable from the command line via [Hydra](https://hydra.cc/) — no
+  editing code to try different hyperparameters.
 - **MLflow** — every training run logs its parameters, metrics, and the
-  trained model itself, so results are comparable and models are retrievable
-  by run ID later, not just whatever's sitting in your local `model/`
-  folder.
+  trained model itself (registered as a new model version), so results are
+  comparable and models are retrievable by run ID later, not just whatever's
+  sitting in your local `model/` folder.
 - **`kubepipe/`** — a Kubeflow Pipelines definition (`mnist-pipeline.py`,
-  compiled to `mnist_pipeline.yaml`) that runs training and evaluation as two
-  containerized, orchestrated steps on a real Kubernetes cluster.
+  compiled to `mnist_pipeline.yaml`) that runs training, evaluation, and
+  promotion as three containerized, orchestrated steps on a real Kubernetes
+  cluster.
 
 ---
 
@@ -158,9 +159,43 @@ observable**:
 
 ![Architecture diagram](architecture.svg)
 
-`train-op` writes its MLflow `run_id` and `model_uri` as pipeline outputs;
-`evaluate-op` receives them as inputs and loads that exact model to score it
-against the test set — no guessing which run to evaluate.
+All three pipeline steps run the exact same `mnist_classifier` container
+image — only the module entrypoint changes (`train`, `eval`, `promote`) —
+and all three talk to the same MLflow server, just from different addresses
+(`127.0.0.1:5000` from your host, `host.minikube.internal:5000` from inside
+minikube's pods).
+
+`train-op` trains a model, registers it as a new version in MLflow's Model
+Registry, and writes its `run_id`/`model_uri` as pipeline outputs.
+`evaluate-op` receives those, loads that exact model, scores it against the
+test set, and logs the result back onto the same run — no guessing which run
+produced which model. `promote-op` runs after that (`.after(evaluate_op)` is
+purely an ordering constraint; it has no data dependency on `evaluate-op`'s
+outputs) and re-ranks **every** registered version in the Model Registry —
+not just the one just trained — by `conf/config.yaml`'s
+`promote.tracking_metric` (`val_f1_score` by default), reassigning the
+`@champion`/`@challenger` aliases directly on the registry over that same
+`host.minikube.internal:5000` connection.
+
+**Champion / challenger, defined:** these are just [MLflow registered model
+aliases](https://mlflow.org/docs/latest/model-registry.html#model-registry-workflows) —
+plain string tags on a specific version — not a built-in MLflow concept with
+special behavior.
+
+- **`champion`** — the registered version currently ranked best on
+  `promote.tracking_metric`. This is the one anything downstream (a serving
+  step, a notebook, another pipeline) should load by default, via
+  `models:/<name>@champion` instead of a hardcoded version number.
+- **`challenger`** — the next-best version. Keeping it named separately
+  means you always have a concrete "runner-up" to compare against — useful
+  once you're deciding whether a newly trained model is actually good enough
+  to take over as champion, rather than just looking at one score in
+  isolation.
+
+Because both are aliases, not files, "promoting" a model is just re-pointing
+a name to a different version — `promote_op` does this on every pipeline
+run by re-ranking *all* registered versions from scratch and reassigning
+both aliases, rather than only reacting to the newest one.
 
 ---
 
@@ -202,6 +237,13 @@ the most recent run matching the current `training.epochs` /
 `training.training_sample_percent` — convenient for local/manual use, but
 not how the pipeline does it (see below).
 
+**Promotion** re-ranks all registered model versions by the tracked metric
+and updates the `champion`/`challenger` aliases:
+
+```bash
+uv run python -m mnist_classifier.promote
+```
+
 **Notebook:** open `notebook/MNIST_CLASSIFIER_TRAINING.ipynb` and select the
 project's own `.venv` interpreter as the kernel. It already has
 `%load_ext autoreload` / `%autoreload 2` enabled, so edits to
@@ -221,11 +263,12 @@ kernel.
   cluster DNS, container image pulls) without needing a cloud account, so
   you can build and debug a Kubernetes-native pipeline entirely locally.
 - **Kubeflow Pipelines** is the orchestrator: it takes the compiled
-  `kubepipe/mnist_pipeline.yaml`, runs `train_op` and `evaluate_op` as
-  separate containers on the cluster, and automatically wires the outputs of
-  one step (`mlflow_run_id`, `mlflow_model_uri`) into the inputs of the
-  next — the same mechanism that would apply on a real cloud Kubernetes
-  cluster, just running on your laptop for development.
+  `kubepipe/mnist_pipeline.yaml`, runs `train_op`, `evaluate_op`, and
+  `promote_op` as separate containers on the cluster in that order,
+  automatically wiring the outputs of one step (`mlflow_run_id`,
+  `mlflow_model_uri`) into the inputs of the next — the same mechanism that
+  would apply on a real cloud Kubernetes cluster, just running on your
+  laptop for development.
 
 ---
 
@@ -251,9 +294,12 @@ kernel.
    the pipeline's inputs (`run_name`, `epochs`, `training_sample_percent`).
 
 4. **Watch it run.** `train-op` trains and logs to MLflow; `evaluate-op`
-   picks up that exact run's model and scores it on the test set. Check
-   progress either in the KFP UI's run graph or back in the MLflow UI at
-   [http://localhost:5000](http://localhost:5000).
+   picks up that exact run's model, scores it on the test set, and logs the
+   result back onto the same run; `promote-op` then re-ranks every
+   registered model version by that metric and updates the `champion`/
+   `challenger` aliases. Check progress either in the KFP UI's run graph or
+   back in the MLflow UI at [http://localhost:5000](http://localhost:5000)
+   (registered model aliases show up under **Models**).
 
 ---
 
@@ -422,6 +468,41 @@ Override paths must exactly match `conf/config.yaml`'s nesting. For example,
 `training_sample_percent` and `epochs` both live under the `training:`
 block, so the override is `training.training_sample_percent=...`, not a bare
 `training_sample_percent=...`.
+</details>
+
+<details>
+<summary><b>promote-op stuck / never completes (ImagePullBackOff)</b></summary>
+
+`promote_op` never actually started — check with:
+
+```bash
+minikube kubectl -- get pods -n kubeflow | grep promote
+minikube kubectl -- describe pod <promote-op-pod-name> -n kubeflow
+```
+
+If the `Events` section shows `ErrImagePull`/`ImagePullBackOff` with
+"repository does not exist," it's a typo in the component's `image=` value —
+copy-paste it from `train_op`/`evaluate_op` rather than retyping it, and
+double check the module path in `command=` uses underscores
+(`mnist_classifier.promote`), not hyphens — Python module paths can't
+contain hyphens, and `-m mnist-classifier.promote` fails immediately even
+once the image pulls. Same goes for `--config-path`: it must be `/app/conf`
+(matching the `Dockerfile`'s `COPY conf ./conf`), not `/app/config`.
+
+Separately, if `promote_op` runs in parallel with (or before) `evaluate_op`
+instead of after it, check how the dependency is declared in
+`mnist-pipeline.py`. `.after()` needs the **task instance** returned by
+calling the component, not the bare component function:
+
+```python
+# wrong: evaluate_op is the function, not a task
+evaluate_op(...)
+promote_op().after(evaluate_op)
+
+# right: capture the task instance, then reference it
+eval_1 = evaluate_op(...)
+promote_op().after(eval_1)
+```
 </details>
 
 <details>
