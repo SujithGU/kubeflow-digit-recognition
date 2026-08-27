@@ -1,5 +1,7 @@
 # MNIST Digit Classifier — Versioned Kubeflow Training Pipeline
 
+![Hero banner: MNIST digits flowing through a Kubernetes/Kubeflow/MLflow training pipeline](media/hero_banner.jpeg)
+
 A CNN-based MNIST digit classifier, built to demonstrate a full, reproducible ML
 workflow: local experimentation in a notebook, a config-driven training/eval
 codebase (Hydra), experiment tracking (MLflow), and a containerized training
